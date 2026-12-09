@@ -72,6 +72,10 @@
           </ui-tooltip>
         </div>
       </div>
+      <div v-if="isBookLibrary" class="p-2 w-full">
+        <ui-text-input-with-label v-model="itemPathTemplate" :label="$strings.LabelFolderNamingTemplate" placeholder="{author}/{series}/{sequence} - {title}" @input="formUpdated" />
+        <p class="text-xs text-gray-400 pt-1 px-1">{{ $strings.LabelFolderNamingTemplateHelp }}</p>
+      </div>
       <div v-if="isPodcastLibrary" class="p-2 w-full md:w-1/2">
         <ui-dropdown :label="$strings.LabelPodcastSearchRegion" v-model="podcastSearchRegion" :items="$podcastSearchRegionOptions" small class="max-w-72" menu-max-height="200px" @input="formUpdated" />
       </div>
@@ -114,7 +118,8 @@ export default {
       onlyShowLaterBooksInContinueSeries: false,
       podcastSearchRegion: 'us',
       markAsFinishedWhen: 'timeRemaining',
-      markAsFinishedValue: 10
+      markAsFinishedValue: 10,
+      itemPathTemplate: ''
     }
   },
   computed: {
@@ -172,7 +177,8 @@ export default {
           onlyShowLaterBooksInContinueSeries: !!this.onlyShowLaterBooksInContinueSeries,
           podcastSearchRegion: this.podcastSearchRegion,
           markAsFinishedTimeRemaining: markAsFinishedTimeRemaining,
-          markAsFinishedPercentComplete: markAsFinishedPercentComplete
+          markAsFinishedPercentComplete: markAsFinishedPercentComplete,
+          itemPathTemplate: this.itemPathTemplate.trim() || null
         }
       }
     },
@@ -194,6 +200,7 @@ export default {
         this.markAsFinishedWhen = 'timeRemaining'
       }
       this.markAsFinishedValue = this.librarySettings.markAsFinishedTimeRemaining || this.librarySettings.markAsFinishedPercentComplete || 10
+      this.itemPathTemplate = this.librarySettings.itemPathTemplate || ''
     }
   },
   mounted() {

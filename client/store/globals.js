@@ -27,6 +27,8 @@ export const state = () => ({
   isCasting: false, // Actively casting
   isChromecastInitialized: false, // Script loadeds
   showBatchQuickMatchModal: false,
+  showRenameItemsModal: false,
+  renameItemsRequest: null, // { libraryId, libraryItemIds? }
   dateFormats: [
     {
       text: 'MM/DD/YYYY',
@@ -203,6 +205,13 @@ export const mutations = {
   },
   setShowBatchQuickMatchModal(state, val) {
     state.showBatchQuickMatchModal = val
+  },
+  setShowRenameItemsModal(state, val) {
+    state.showRenameItemsModal = val
+  },
+  setRenameItemsModal(state, request) {
+    state.renameItemsRequest = request
+    state.showRenameItemsModal = true
   },
   resetSelectedMediaItems(state) {
     state.selectedMediaItems = []

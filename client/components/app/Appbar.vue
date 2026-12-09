@@ -180,6 +180,13 @@ export default {
         action: 'rescan'
       })
 
+      if (this.isBookLibrary) {
+        options.push({
+          text: this.$strings.ButtonRenameFolders,
+          action: 'rename'
+        })
+      }
+
       // The limit of 50 is introduced because of the URL length. Each id has 36 chars, so 36 * 40 = 1440
       // + 40 , separators = 1480 chars + base path 280 chars = 1760 chars. This keeps the URL under 2000 chars even with longer domains
       if (this.selectedMediaItems.length <= 40) {
@@ -227,7 +234,12 @@ export default {
         this.batchRescan()
       } else if (action === 'download') {
         this.batchDownload()
+      } else if (action === 'rename') {
+        this.batchRenameClick()
       }
+    },
+    batchRenameClick() {
+      this.$store.commit('globals/setRenameItemsModal', { libraryId: this.$store.state.libraries.currentLibraryId, libraryItemIds: this.selectedMediaItems.map((i) => i.id) })
     },
     async batchRescan() {
       const payload = {

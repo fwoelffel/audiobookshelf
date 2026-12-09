@@ -13,6 +13,18 @@
         </div>
       </div>
     </div>
+    <div v-if="isBookLibrary" class="w-full border border-black-200 p-4 my-8">
+      <div class="flex flex-wrap items-center">
+        <div>
+          <p class="text-lg">{{ $strings.HeaderRenameFolders }}</p>
+          <p class="max-w-sm text-sm pt-2 text-gray-300">{{ $strings.LabelRenameFoldersHelp }}</p>
+        </div>
+        <div class="grow" />
+        <div>
+          <ui-btn @click.stop="renameFoldersClick">{{ $strings.ButtonRenameFolders }}</ui-btn>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -41,6 +53,10 @@ export default {
     }
   },
   methods: {
+    renameFoldersClick() {
+      this.$emit('close')
+      this.$store.commit('globals/setRenameItemsModal', { libraryId: this.libraryId })
+    },
     removeAllMetadataClick(ext) {
       const payload = {
         message: this.$getString('MessageConfirmRemoveMetadataFiles', [ext]),

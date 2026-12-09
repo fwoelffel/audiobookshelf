@@ -19,6 +19,9 @@ const Scanner = require('../scanner/Scanner')
 const Database = require('../Database')
 const Watcher = require('../Watcher')
 const RssFeedManager = require('../managers/RssFeedManager')
+const RenameManager = require('../managers/RenameManager')
+const { DEFAULT_BOOK_PATH_TEMPLATE, validatePathTemplate } = require('../utils/libraryItemPathTemplate')
+const { isUUID } = require('../utils/index')
 
 const libraryFilters = require('../utils/queries/libraryFilters')
 const libraryItemsPodcastFilters = require('../utils/queries/libraryItemsPodcastFilters')
@@ -95,10 +98,14 @@ class LibraryController {
               return res.status(400).send('Invalid request. Settings "metadataPrecedence" must be an array')
             }
             newLibraryPayload.settings[key] = [...req.body.settings[key]]
-          } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion') {
+          } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion' || key === 'itemPathTemplate') {
             if (!req.body.settings[key]) continue
             if (typeof req.body.settings[key] !== 'string') {
               return res.status(400).send(`Invalid request. Settings "${key}" must be a string`)
+            }
+            if (key === 'itemPathTemplate') {
+              const templateError = validatePathTemplate(req.body.settings[key])
+              if (templateError) return res.status(400).send(`Invalid request. ${templateError}`)
             }
             newLibraryPayload.settings[key] = req.body.settings[key]
           } else if (key === 'markAsFinishedPercentComplete' || key === 'markAsFinishedTimeRemaining') {
@@ -318,10 +325,17 @@ class LibraryController {
             updatedSettings[key] = [...req.body.settings[key]]
             Logger.debug(`[LibraryController] Library "${req.library.name}" updating setting "${key}" to "${updatedSettings[key]}"`)
           }
-        } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion') {
+        } else if (key === 'autoScanCronExpression' || key === 'podcastSearchRegion' || key === 'itemPathTemplate') {
           if (req.body.settings[key] !== null && typeof req.body.settings[key] !== 'string') {
             Logger.error(`[LibraryController] Invalid request. Settings "${key}" must be a string`)
             return res.status(400).send(`Invalid request. Settings "${key}" must be a string`)
+          }
+          if (key === 'itemPathTemplate' && req.body.settings[key]) {
+            const templateError = validatePathTemplate(req.body.settings[key])
+            if (templateError) {
+              Logger.error(`[LibraryController] Invalid request. ${templateError}`)
+              return res.status(400).send(`Invalid request. ${templateError}`)
+            }
           }
           if (req.body.settings[key] !== updatedSettings[key]) {
             if (key === 'autoScanCronExpression') hasUpdatedScanCron = true
@@ -1277,6 +1291,57 @@ class LibraryController {
 
     await Database.resetLibraryIssuesFilterData(req.library.id)
     Logger.info('[LibraryController] Scan complete')
+  }
+
+  /**
+   * POST: /api/libraries/:id/rename
+   * Move library item folders to the path given by a template, or only preview it
+   * Body: { libraryItemIds?: string[], template?: string, preview?: boolean }, every library item when libraryItemIds is not set
+   *
+   * @param {LibraryControllerRequest} req
+   * @param {Response} res
+   */
+  async rename(req, res) {
+    if (!req.user.isAdminOrUp) {
+      Logger.error(`[LibraryController] Non-admin user "${req.user.username}" attempted to rename library items`)
+      return res.sendStatus(403)
+    }
+    if (req.library.mediaType !== 'book') {
+      return res.status(400).send('Invalid request. Only book libraries can be renamed')
+    }
+    const { libraryItemIds, preview } = req.body
+    const template = req.body.template ?? (req.library.settings.itemPathTemplate || DEFAULT_BOOK_PATH_TEMPLATE)
+    const templateError = validatePathTemplate(template)
+    if (templateError) {
+      return res.status(400).send(`Invalid request. ${templateError}`)
+    }
+    if (libraryItemIds !== undefined && (!Array.isArray(libraryItemIds) || !libraryItemIds.length || libraryItemIds.some((id) => !isUUID(id)))) {
+      return res.status(400).send('Invalid request. libraryItemIds must be a non-empty array of library item ids')
+    }
+    const where = { libraryId: req.library.id }
+    if (libraryItemIds) where.id = libraryItemIds
+    const libraryItems = await Database.libraryItemModel.findAllExpandedWhere(where)
+    if (libraryItemIds && libraryItems.length !== new Set(libraryItemIds).size) {
+      return res.status(404).send('Library items not found')
+    }
+
+    const busyLibraryItemIds = new Set(this.playbackSessionManager.sessions.map((session) => session.libraryItemId))
+    if (preview) {
+      return res.json({ template, items: await RenameManager.renameLibraryItems(libraryItems, req.library, template, busyLibraryItemIds, true) })
+    }
+
+    // Like a scan, so that no scan or other rename runs meanwhile
+    if (LibraryScanner.isLibraryScanning(req.library.id)) {
+      return res.status(409).send('Library is already scanning')
+    }
+    LibraryScanner.librariesScanning.push(req.library.id)
+    try {
+      const items = await RenameManager.renameLibraryItems(libraryItems, req.library, template, busyLibraryItemIds, false)
+      await Database.resetLibraryIssuesFilterData(req.library.id)
+      res.json({ template, items })
+    } finally {
+      LibraryScanner.librariesScanning = LibraryScanner.librariesScanning.filter((lid) => lid !== req.library.id)
+    }
   }
 
   /**

@@ -14,6 +14,7 @@ const Logger = require('../Logger')
  * @property {string[]} metadataPrecedence
  * @property {number} markAsFinishedTimeRemaining Time remaining in seconds to mark as finished. (defaults to 10s)
  * @property {number} markAsFinishedPercentComplete Percent complete to mark as finished (0-100). If this is set it will be used over markAsFinishedTimeRemaining.
+ * @property {string} itemPathTemplate Template to rename library item folders, null for the default
  */
 
 class Library extends Model {
@@ -75,6 +76,7 @@ class Library extends Model {
         hideSingleBookSeries: false,
         onlyShowLaterBooksInContinueSeries: false,
         metadataPrecedence: this.defaultMetadataPrecedence,
+        itemPathTemplate: null,
         markAsFinishedPercentComplete: null,
         markAsFinishedTimeRemaining: 10
       }

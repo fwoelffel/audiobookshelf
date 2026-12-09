@@ -423,6 +423,13 @@ export default {
         })
       }
 
+      if (this.userIsAdminOrUp && this.isBook && !this.isFile && !this.isMissing) {
+        items.push({
+          text: this.$strings.ButtonRenameFolder,
+          action: 'rename'
+        })
+      }
+
       if (this.userCanDelete) {
         items.push({
           text: this.$strings.ButtonDelete,
@@ -776,6 +783,8 @@ export default {
       } else if (action === 'share') {
         this.$store.commit('setSelectedLibraryItem', this.libraryItem)
         this.$store.commit('globals/setShareModal', this.mediaItemShare)
+      } else if (action === 'rename') {
+        this.$store.commit('globals/setRenameItemsModal', { libraryId: this.libraryId, libraryItemIds: [this.libraryItemId] })
       }
     }
   },

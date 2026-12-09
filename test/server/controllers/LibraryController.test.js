@@ -6,6 +6,8 @@ const Database = require('../../../server/Database')
 const LibraryController = require('../../../server/controllers/LibraryController')
 const zipHelpers = require('../../../server/utils/zipHelpers')
 const Logger = require('../../../server/Logger')
+const RenameManager = require('../../../server/managers/RenameManager')
+const LibraryScanner = require('../../../server/scanner/LibraryScanner')
 
 describe('LibraryController.downloadMultiple', () => {
   let library
@@ -174,5 +176,112 @@ describe('LibraryController.downloadMultiple', () => {
     const pathObjects = zipHelpers.zipDirectoriesPipe.firstCall.args[0]
     expect(pathObjects).to.have.length(1)
     expect(pathObjects[0].path).to.equal('/test-lib/allowed')
+  })
+})
+
+describe('LibraryController folder renaming', () => {
+  let library
+  let libraryItemId
+  let admin
+  let user
+
+  beforeEach(async () => {
+    global.ServerSettings = {}
+    Database.sequelize = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false })
+    Database.sequelize.uppercaseFirst = (str) => (str ? `${str[0].toUpperCase()}${str.substr(1)}` : '')
+    await Database.buildModels()
+
+    library = await createLibrary('Books', 'book')
+    const book = await Database.bookModel.create({ title: 'Dune', audioFiles: [], tags: [], narrators: [], genres: [], chapters: [] })
+    const libraryItem = await Database.libraryItemModel.create({ path: '/books/dune', relPath: 'dune', isFile: false, libraryFiles: [], mediaId: book.id, mediaType: 'book', libraryId: library.id, libraryFolderId: library.libraryFolders[0].id })
+    libraryItemId = libraryItem.id
+
+    admin = await Database.userModel.create({ username: 'admin', type: 'admin', isActive: true })
+    user = await Database.userModel.create({ username: 'user', type: 'user', isActive: true })
+
+    sinon.stub(Logger, 'error')
+    sinon.stub(RenameManager, 'renameLibraryItems').resolves([])
+  })
+
+  afterEach(async () => {
+    sinon.restore()
+    LibraryScanner.librariesScanning = []
+    await Database.sequelize.sync({ force: true })
+  })
+
+  async function createLibrary(name, mediaType) {
+    const newLibrary = await Database.libraryModel.create({ name, mediaType, settings: Database.libraryModel.getDefaultLibrarySettingsForMediaType(mediaType) })
+    await Database.libraryFolderModel.create({ path: `/${name}`, libraryId: newLibrary.id })
+    return Database.libraryModel.findByIdWithFolders(newLibrary.id)
+  }
+
+  function makeRes() {
+    return { sendStatus: sinon.spy(), status: sinon.stub().returnsThis(), send: sinon.spy(), json: sinon.spy() }
+  }
+
+  async function rename(body, { reqUser = admin, reqLibrary = library } = {}) {
+    const res = makeRes()
+    await LibraryController.rename.call({ playbackSessionManager: { sessions: [] } }, { user: reqUser, library: reqLibrary, body }, res)
+    return res
+  }
+
+  describe('rename', () => {
+    it('returns 403 for non-admin users', async () => {
+      const res = await rename({}, { reqUser: user })
+
+      expect(res.sendStatus.calledWith(403)).to.be.true
+      expect(RenameManager.renameLibraryItems.called).to.be.false
+    })
+
+    it('returns 400 for podcast libraries, invalid templates and invalid ids', async () => {
+      expect((await rename({}, { reqLibrary: await createLibrary('Podcasts', 'podcast') })).status.calledWith(400)).to.be.true
+      expect((await rename({ template: '{author}/{name}' })).status.calledWith(400)).to.be.true
+      expect((await rename({ libraryItemIds: ['x'] })).status.calledWith(400)).to.be.true
+      expect(RenameManager.renameLibraryItems.called).to.be.false
+    })
+
+    it('returns 404 for library items of another library', async () => {
+      const res = await rename({ libraryItemIds: [libraryItemId] }, { reqLibrary: await createLibrary('Other', 'book') })
+
+      expect(res.status.calledWith(404)).to.be.true
+      expect(RenameManager.renameLibraryItems.called).to.be.false
+    })
+
+    it('previews every library item with the library template by default', async () => {
+      library.settings = { ...library.settings, itemPathTemplate: '{author}/{title}' }
+
+      const res = await rename({ preview: true })
+
+      const [libraryItems, , template, , preview] = RenameManager.renameLibraryItems.firstCall.args
+      expect(libraryItems.map((li) => li.id)).to.deep.equal([libraryItemId])
+      expect(template).to.equal('{author}/{title}')
+      expect(preview).to.be.true
+      expect(res.json.calledWith({ template: '{author}/{title}', items: [] })).to.be.true
+    })
+
+    it('marks the library as scanning while renaming, and refuses to rename while it is scanning', async () => {
+      RenameManager.renameLibraryItems.callsFake(async () => {
+        expect(LibraryScanner.isLibraryScanning(library.id)).to.be.true
+        return []
+      })
+      await rename({})
+      expect(RenameManager.renameLibraryItems.calledOnce).to.be.true
+      expect(LibraryScanner.isLibraryScanning(library.id)).to.be.false
+
+      LibraryScanner.librariesScanning.push(library.id)
+      expect((await rename({})).status.calledWith(409)).to.be.true
+      expect((await rename({ preview: true })).json.called, 'previews are still allowed').to.be.true
+    })
+  })
+
+  describe('update', () => {
+    it('rejects an invalid itemPathTemplate setting', async () => {
+      const res = makeRes()
+
+      await LibraryController.update({ user: admin, library, body: { settings: { itemPathTemplate: '{author}' } } }, res)
+
+      expect(res.status.calledWith(400)).to.be.true
+      expect(res.send.firstCall.args[0]).to.include('{title}')
+    })
   })
 })
